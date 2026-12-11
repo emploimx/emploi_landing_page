@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Conectar WhatsApp · Emploi</title>
+<style>
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f5f5f5;color:#222;margin:0;padding:24px;display:flex;justify-content:center}
+  .card{background:#fff;max-width:460px;width:100%;border-radius:14px;padding:28px;box-shadow:0 2px 12px rgba(0,0,0,.08)}
+  h1{font-size:22px;margin:0 0 8px}
+  p{line-height:1.5;color:#444}
+  button{width:100%;padding:14px;font-size:17px;border:0;border-radius:10px;background:#1877f2;color:#fff;cursor:pointer;margin-top:12px}
+  button:disabled{background:#9bbcf0;cursor:default}
+  #out{margin-top:18px;padding:14px;border-radius:10px;background:#f0f4ff;display:none;white-space:pre-wrap;font-size:14px}
+  .ok{background:#e7f7ec!important}
+  .err{background:#fdecec!important}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Conectar WhatsApp de Emploi</h1>
+  <p>Presiona el botón, inicia sesión con Facebook, elige el portafolio de <b>Emploi</b> y, cuando te lo pida, elige <b>conectar tu app de WhatsApp Business</b> y escanea el código QR desde el celular del número.</p>
+  <button id="btn" disabled>Cargando…</button>
+  <div id="out"></div>
+</div>
+<script>
+  const APP_ID = "1469149865164661";
+  const CONFIG_ID = "1166182822452424";
+  const out = document.getElementById("out");
+  const btn = document.getElementById("btn");
+  const info = {};
+  function show(text, cls) { out.style.display = "block"; out.className = cls || ""; out.textContent = text; }
+
+  window.addEventListener("message", (event) => {
+    if (!String(event.origin).endsWith("facebook.com")) return;
+    try {
+      const data = typeof event.data === "string" ? JSON.parse(event.data) : event.data;
+      if (data && data.type === "WA_EMBEDDED_SIGNUP") {
+        info.evento = data.event;
+        if (data.data) {
+          info.waba_id = data.data.waba_id;
+          info.phone_number_id = data.data.phone_number_id;
+          info.business_id = data.data.business_id;
+          if (data.data.current_step) info.paso = data.data.current_step;
+          if (data.data.error_message) info.error = data.data.error_message;
+        }
+        render();
+      }
+    } catch (e) {}
+  });
+
+  function render() {
+    if (info.evento === "FINISH" || info.evento === "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING") {
+      show("✅ ¡Listo! Número conectado.\n\nManda una captura de esta pantalla a Claude.\n\nWABA ID: " + (info.waba_id || "—") + "\nPhone number ID: " + (info.phone_number_id || "—"), "ok");
+    } else if (info.evento === "CANCEL") {
+      show("Se canceló el proceso" + (info.paso ? " en el paso: " + info.paso : "") + (info.error ? "\nError: " + info.error : "") + "\n\nPuedes intentarlo de nuevo.", "err");
+    } else if (info.evento) {
+      show("Evento: " + info.evento + (info.error ? "\nError: " + info.error : ""));
+    }
+  }
+
+  window.fbAsyncInit = function () {
+    FB.init({ appId: APP_ID, autoLogAppEvents: true, xfbml: false, version: "v25.0" });
+    btn.disabled = false;
+    btn.textContent = "Conectar mi WhatsApp";
+  };
+
+  btn.addEventListener("click", () => {
+    FB.login((response) => {
+      if (response.authResponse && response.authResponse.code) {
+        info.code_ok = true;
+        if (!info.evento) show("Inicio de sesión correcto. Esperando a que termine el proceso…");
+      } else if (!info.evento) {
+        show("No se completó el inicio de sesión. Puedes intentarlo de nuevo.", "err");
+      }
+    }, {
+      config_id: CONFIG_ID,
+      response_type: "code",
+      override_default_response_type: true,
+      extras: {
+        setup: {},
+        featureType: "whatsapp_business_app_onboarding",
+        sessionInfoVersion: "3"
+      }
+    });
+  });
+</script>
+<script async defer crossorigin="anonymous" src="https://connect.facebook.net/es_LA/sdk.js"></script>
+</body>
+</html>

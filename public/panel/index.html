@@ -185,6 +185,26 @@ async function inicio() {
       <button class="tog ${b.activo ? "on" : ""}" id="tog" aria-label="Encender o apagar bot"></button>
     </div>
     <div class="card"><h2>Pagos por validar <span class="cnt">${ped.length}</span></h2>
+      <button class="btn claro" id="abrirManual" style="margin-bottom:10px">+ Registrar pago a mano</button>
+      <div id="formManual" style="display:none;border:1px solid var(--linea);border-radius:10px;padding:10px;margin-bottom:12px">
+        <div class="fila">
+          <input id="pmNum" placeholder="WhatsApp (10 dígitos)" inputmode="tel" style="flex:1;min-width:140px;border:1px solid var(--linea);border-radius:8px;padding:8px">
+          <input id="pmMonto" type="number" min="1" placeholder="Monto $" style="width:110px;border:1px solid var(--linea);border-radius:8px;padding:8px">
+          <input id="pmNombre" placeholder="Nombre (opcional)" style="flex:1;min-width:120px;border:1px solid var(--linea);border-radius:8px;padding:8px">
+        </div>
+        <div class="fila" style="margin-top:8px">
+          <select id="pmServ" class="et">
+            <option value="cv_estandar">CV estándar ejecutivo</option><option value="cv_ats">CV ATS</option>
+            <option value="paquete_ejecutivo">Paquete ejecutivo</option><option value="linkedin_estandar">Paquete con LinkedIn (#9/#10)</option>
+            <option value="linkedin_ats">Paquete con LinkedIn (#11/#12)</option><option value="linkedin_completo">Paquete Integral (#14/#15)</option>
+            <option value="carta_presentacion">Carta de presentación</option><option value="desconocido">Otro</option>
+          </select>
+          <select id="pmEst" class="et"><option value="validado">Ya está validado</option><option value="pendiente">Pendiente de validar</option></select>
+        </div>
+        <input id="pmNotas" placeholder="Notas (ej. anticipo / liquidación, banco)" style="width:100%;margin-top:8px;border:1px solid var(--linea);border-radius:8px;padding:8px">
+        <div class="fila" style="margin-top:8px"><button class="btn rojo" id="pmGuardar">Guardar pago</button>
+        <span class="muted">No se le manda nada al cliente.</span></div>
+      </div>
       <p class="muted" style="margin-top:-4px"><b>Validar</b>: avisa al cliente su tiempo de entrega. <b>No válido</b>: pausa el bot para que hables tú. <b>Ya atendido</b>: lo quita de la lista sin avisar a nadie.</p>
       ${ped.length ? ped.map((p) => `<div class="item">
         <div class="fila"><span class="num">${p.monto_mxn != null ? "$" + p.monto_mxn : "Monto ?"}</span> · ${esc(p.servicio)} ${p.idioma ? "· " + esc(p.idioma) : ""}</div>
@@ -220,6 +240,14 @@ async function inicio() {
     if (!confirm("¿Marcar como NO válido? El bot queda en pausa en ese chat para que hables con el cliente.")) return;
     x.disabled = true; await api("novalido", { wa_id: x.dataset.noval }); aviso("Marcado como no válido"); inicio();
   });
+  $("#abrirManual").onclick = () => { const f = $("#formManual"); f.style.display = f.style.display === "none" ? "block" : "none"; };
+  $("#pmGuardar").onclick = async () => {
+    $("#pmGuardar").disabled = true;
+    try {
+      await api("pago_manual", { numero: $("#pmNum").value, monto: $("#pmMonto").value, nombre: $("#pmNombre").value, servicio: $("#pmServ").value, estado: $("#pmEst").value, notas: $("#pmNotas").value });
+      aviso("Pago registrado"); inicio();
+    } catch (e) { $("#pmGuardar").disabled = false; }
+  };
   document.querySelectorAll("[data-at]").forEach((x) => x.onclick = async () => {
     if (!confirm("¿Quitar este pago de la lista? No se le manda nada al cliente.")) return;
     x.disabled = true; await api("atendido", { id: Number(x.dataset.at) }); aviso("Quitado de pendientes"); inicio();

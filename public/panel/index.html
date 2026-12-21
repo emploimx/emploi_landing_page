@@ -84,6 +84,7 @@
       <button data-tab="inicio" class="on">Inicio</button>
       <button data-tab="reglas">Reglas</button>
       <button data-tab="chats">Chats</button>
+      <button data-tab="reporte">Reporte</button>
     </nav>
   </header>
   <main id="main"></main>
@@ -120,6 +121,7 @@ async function api(accion, datos = {}) {
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { salir(j.error); throw new Error(j.error); }
   if (j.error) { aviso("⚠️ " + j.error); throw new Error(j.error); }
+  if (!r.ok) { aviso("⚠️ No se pudo conectar, intenta de nuevo"); throw new Error("http " + r.status); }
   return j;
 }
 
@@ -138,7 +140,13 @@ async function entrar() {
     $("#bot").innerHTML = bots.map((b) => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join("");
     $("#bot").value = bot;
     pintar();
-  } catch (e) {}
+  } catch (e) {
+    if ($("#app").style.display !== "block") {
+      $("#login").style.display = "block";
+      $("#loginErr").innerHTML = 'No se pudo conectar con el bot. <button class="btn" id="reintentar" style="margin-top:8px">Reintentar</button>';
+      $("#reintentar").onclick = () => { $("#loginErr").textContent = "Conectando…"; entrar(); };
+    }
+  }
 }
 
 $("#entrar").onclick = () => { clave = $("#clave").value.trim(); entrar(); };
@@ -146,13 +154,14 @@ $("#clave").onkeydown = (e) => { if (e.key === "Enter") $("#entrar").click(); };
 $("#bot").onchange = (e) => { bot = e.target.value; pintar(); };
 document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
-  tab = b.dataset.tab; if (tab === "chats") { filtro = ""; periodo = "hoy"; } pintar();
+  tab = b.dataset.tab; if (tab === "chats") { filtro = ""; periodo = "hoy"; } if (tab === "reporte") periodo = "7d"; pintar();
 });
 
 function pintar() {
   $("#main").innerHTML = '<p class="muted">Cargando…</p>';
   if (tab === "inicio") return inicio();
   if (tab === "reglas") return reglas();
+  if (tab === "reporte") return reporte();
   return chats();
 }
 
@@ -250,6 +259,54 @@ async function reglas() {
     cancelar.onclick = reglas;
     guardar.onclick = async () => { await api("regla_editar", { id: g.id, texto: cont.querySelector("textarea").value }); aviso("Regla actualizada"); reglas(); };
   });
+}
+
+// ---------- Reporte
+const pesos = (n) => "$" + Number(n || 0).toLocaleString("es-MX");
+const diaMty = (d) => new Date(new Date(d).getTime() - 6 * 3600000).toISOString().slice(0, 10);
+async function reporte() {
+  const [d, h] = rango();
+  const r = await api("reporte", { desde: d, hasta: h });
+  const P = [["hoy", "Hoy"], ["ayer", "Ayer"], ["7d", "7 días"], ["30d", "30 días"]];
+  const ant = r.pedidos.filter((p) => p.estado !== "no_valido");
+  const val = r.pedidos.filter((p) => p.estado === "validado");
+  const suma = (a) => a.reduce((x, p) => x + (Number(p.monto_mxn) || 0), 0);
+  const contactos = Object.values(r.conteo).reduce((a, b) => a + b, 0);
+  const clientes = r.conteo.cliente || 0;
+  // por día
+  const dias = {};
+  for (const p of ant) { const k = diaMty(p.created_at); dias[k] = dias[k] || { n: 0, m: 0 }; dias[k].n++; dias[k].m += Number(p.monto_mxn) || 0; }
+  // por anuncio
+  const ads = {};
+  for (const c of r.anuncios) {
+    const k = c.anuncio_id; ads[k] = ads[k] || { titulo: c.anuncio_titulo || "(sin título)", n: 0, cli: 0, pagar: 0 };
+    ads[k].n++; if (c.etapa === "cliente") ads[k].cli++; if (c.etapa === "listo_pagar") ads[k].pagar++;
+  }
+  const filasAds = Object.entries(ads).sort((a, b) => b[1].n - a[1].n);
+  $("#main").innerHTML = `<div class="periodo">
+      ${P.map(([k, n]) => `<button class="chip ${periodo === k ? "on" : ""}" data-p="${k}">${n}</button>`).join("")}
+      <input type="date" id="fecha" value="${periodo === "fecha" ? fechaSel : ""}" aria-label="Elegir fecha">
+    </div>
+    <div class="card"><h2>Ventas</h2><div class="grid">
+      <div class="kpi"><b>${ant.length}</b><span class="muted">Pagos recibidos</span></div>
+      <div class="kpi"><b>${pesos(suma(ant))}</b><span class="muted">Monto recibido</span></div>
+      <div class="kpi"><b>${val.length}</b><span class="muted">Validados</span></div>
+      <div class="kpi"><b>${contactos ? Math.round((clientes / contactos) * 100) : 0}%</b><span class="muted">Contactos que pagaron</span></div>
+    </div>
+    <p class="muted">"Pagos recibidos" cuenta anticipos registrados por el bot (sin los marcados como no válidos).</p></div>
+    <div class="card"><h2>Embudo</h2><div class="grid">
+      ${ETAPAS.map(([k, n]) => `<div class="kpi"><b>${r.conteo[k] || 0}</b><span class="muted">${n}</span></div>`).join("")}
+    </div></div>
+    <div class="card"><h2>Por día</h2>
+      ${Object.keys(dias).length ? Object.entries(dias).sort().reverse().map(([k, x]) => `<div class="item fila"><div style="flex:1">${new Date(k + "T12:00:00").toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" })}</div><div>${x.n} pago(s) · <b>${pesos(x.m)}</b></div></div>`).join("") : '<p class="muted">Sin pagos en este periodo.</p>'}
+    </div>
+    <div class="card"><h2>Por anuncio</h2>
+      <p class="muted" style="margin-top:-4px">Contactos que llegaron desde un anuncio de Meta a este número (se registra desde hoy).</p>
+      ${filasAds.length ? filasAds.map(([id, x]) => `<div class="item"><div><b>${esc(x.titulo)}</b></div>
+        <div class="muted">${x.n} contacto(s) · ${x.pagar} listos para pagar · ${x.cli} cliente(s) · ID ${esc(id)}</div></div>`).join("") : '<p class="muted">Todavía no hay contactos con anuncio en este periodo.</p>'}
+    </div>`;
+  document.querySelectorAll("[data-p]").forEach((x) => x.onclick = () => { periodo = x.dataset.p; reporte(); });
+  $("#fecha").onchange = (e) => { if (e.target.value) { fechaSel = e.target.value; periodo = "fecha"; reporte(); } };
 }
 
 // ---------- Chats

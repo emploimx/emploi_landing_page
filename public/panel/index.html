@@ -172,12 +172,14 @@ async function inicio() {
       <button class="tog ${b.activo ? "on" : ""}" id="tog" aria-label="Encender o apagar bot"></button>
     </div>
     <div class="card"><h2>Pagos por validar <span class="cnt">${ped.length}</span></h2>
+      <p class="muted" style="margin-top:-4px"><b>Validar</b>: avisa al cliente su tiempo de entrega. <b>No válido</b>: pausa el bot para que hables tú. <b>Ya atendido</b>: lo quita de la lista sin avisar a nadie.</p>
       ${ped.length ? ped.map((p) => `<div class="item">
         <div class="fila"><span class="num">${p.monto_mxn != null ? "$" + p.monto_mxn : "Monto ?"}</span> · ${esc(p.servicio)} ${p.idioma ? "· " + esc(p.idioma) : ""}</div>
         <div class="muted"><a href="https://wa.me/${esc(p.wa_id)}" target="_blank">${tel(p.wa_id)}</a> · ${fecha(p.created_at)}${p.notas ? " · " + esc(p.notas) : ""}</div>
         <div class="fila" style="margin-top:8px">
           <button class="btn verde" data-val="${esc(p.wa_id)}">✅ Validar</button>
           <button class="btn claro" data-noval="${esc(p.wa_id)}">❌ No válido</button>
+          <button class="btn claro" data-at="${p.id}">✔️ Ya atendido</button>
         </div></div>`).join("") : '<p class="muted">No hay pagos pendientes.</p>'}
     </div>
     <div class="card"><h2>Chats en pausa <span class="cnt">${pau.length}</span></h2>
@@ -204,6 +206,10 @@ async function inicio() {
   document.querySelectorAll("[data-noval]").forEach((x) => x.onclick = async () => {
     if (!confirm("¿Marcar como NO válido? El bot queda en pausa en ese chat para que hables con el cliente.")) return;
     x.disabled = true; await api("novalido", { wa_id: x.dataset.noval }); aviso("Marcado como no válido"); inicio();
+  });
+  document.querySelectorAll("[data-at]").forEach((x) => x.onclick = async () => {
+    if (!confirm("¿Quitar este pago de la lista? No se le manda nada al cliente.")) return;
+    x.disabled = true; await api("atendido", { id: Number(x.dataset.at) }); aviso("Quitado de pendientes"); inicio();
   });
   document.querySelectorAll("[data-react]").forEach((x) => x.onclick = async () => {
     x.disabled = true; await api("pausa", { wa_id: x.dataset.react, pausar: false }); aviso("Bot reactivado en ese chat"); inicio();

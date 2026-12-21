@@ -55,6 +55,8 @@
   .chips { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; margin-bottom:10px; }
   .chip { flex:none; border:1px solid var(--linea); background:#fff; border-radius:20px; padding:6px 11px; font-weight:600; font-size:13px; cursor:pointer; white-space:nowrap; }
   .chip.on { background:var(--negro); color:#fff; border-color:var(--negro); }
+  .periodo { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .periodo input { border:1px solid var(--linea); border-radius:20px; padding:5px 10px; font-size:13px; }
   .etq { font-size:12px; font-weight:700; padding:2px 8px; border-radius:10px; background:var(--gris); white-space:nowrap; }
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; }
   .kpi { background:var(--gris); border-radius:10px; padding:10px; cursor:pointer; }
@@ -92,7 +94,17 @@
 const API = "https://jhfqtoaeimpxpglxrqod.supabase.co/functions/v1/whatsapp-webhook?panel=1";
 let clave = "";
 try { clave = localStorage.getItem("panelClave") || ""; } catch (e) {}
-let bot = "emploi", bots = [], tab = "inicio", filtro = "";
+let bot = "emploi", bots = [], tab = "inicio", filtro = "", periodo = "hoy", fechaSel = "";
+const DIA = 86400000;
+function rango() {
+  const loc = new Date(Date.now() - 6 * 3600000);
+  const hoy = Date.UTC(loc.getUTCFullYear(), loc.getUTCMonth(), loc.getUTCDate()) + 6 * 3600000;
+  if (periodo === "ayer") return [hoy - DIA, hoy];
+  if (periodo === "7d") return [hoy - 6 * DIA, hoy + DIA];
+  if (periodo === "30d") return [hoy - 29 * DIA, hoy + DIA];
+  if (periodo === "fecha" && fechaSel) { const [y, m, d] = fechaSel.split("-").map(Number); const i = Date.UTC(y, m - 1, d) + 6 * 3600000; return [i, i + DIA]; }
+  return [hoy, hoy + DIA];
+}
 const ETAPAS = [
   ["nuevo", "🆕 Nuevo"], ["pregunton", "💬 Preguntón"], ["interesado", "👀 Interesado"], ["listo_pagar", "🔥 Listo para pagar"],
   ["despues", "⏰ Para después"], ["cliente", "✅ Cliente"], ["no_interesado", "❌ No interesado"]];
@@ -134,7 +146,7 @@ $("#clave").onkeydown = (e) => { if (e.key === "Enter") $("#entrar").click(); };
 $("#bot").onchange = (e) => { bot = e.target.value; pintar(); };
 document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
-  tab = b.dataset.tab; if (tab === "chats") filtro = ""; pintar();
+  tab = b.dataset.tab; if (tab === "chats") { filtro = ""; periodo = "hoy"; } pintar();
 });
 
 function pintar() {
@@ -236,22 +248,30 @@ async function reglas() {
 
 // ---------- Chats
 function irChats(et) {
-  filtro = et || "";
+  filtro = et || ""; periodo = "hoy";
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x.dataset.tab === "chats"));
   tab = "chats"; pintar();
 }
 async function chats() {
-  const r = await api("chats", filtro ? { etapa: filtro } : {});
+  const [d, h] = rango();
+  const r = await api("chats", { desde: d, hasta: h, ...(filtro ? { etapa: filtro } : {}) });
   const total = Object.values(r.conteo || {}).reduce((a, b) => a + b, 0);
-  $("#main").innerHTML = `<div class="chips">
+  const P = [["hoy", "Hoy"], ["ayer", "Ayer"], ["7d", "7 días"], ["30d", "30 días"]];
+  $("#main").innerHTML = `<div class="periodo">
+      ${P.map(([k, n]) => `<button class="chip ${periodo === k ? "on" : ""}" data-p="${k}">${n}</button>`).join("")}
+      <input type="date" id="fecha" value="${periodo === "fecha" ? fechaSel : ""}" class="${periodo === "fecha" ? "on" : ""}" aria-label="Elegir fecha">
+    </div>
+    <div class="chips">
       <button class="chip ${filtro ? "" : "on"}" data-f="">Todos (${total})</button>
       ${ETAPAS.map(([k, n]) => `<button class="chip ${filtro === k ? "on" : ""}" data-f="${k}">${n} (${(r.conteo || {})[k] || 0})</button>`).join("")}
     </div>
-    <div class="card lista-chat"><h2>${filtro ? etq(filtro) : "Conversaciones recientes"}</h2>
+    <div class="card lista-chat"><h2>${filtro ? etq(filtro) : "Conversaciones"} <span class="muted" style="font-weight:600">· ${periodo === "fecha" ? fechaSel : (P.find((x) => x[0] === periodo) || [0, ""])[1]}</span></h2>
     ${r.chats.length ? r.chats.map((c) => `<div class="item fila" data-wa="${esc(c.wa_id)}">
       <div style="flex:1"><div>${esc(c.name || "Sin nombre")} ${c.bot_paused ? '<span class="tag">en pausa</span>' : ""}</div>
       <div class="muted">${tel(c.wa_id)} · ${fecha(c.last_message_at)}</div></div><span class="etq">${etq(c.etapa)}</span><span>›</span></div>`).join("") : '<p class="muted">No hay contactos en esta etapa.</p>'}</div>`;
   document.querySelectorAll("[data-f]").forEach((x) => x.onclick = () => { filtro = x.dataset.f; chats(); });
+  document.querySelectorAll("[data-p]").forEach((x) => x.onclick = () => { periodo = x.dataset.p; chats(); });
+  $("#fecha").onchange = (e) => { if (e.target.value) { fechaSel = e.target.value; periodo = "fecha"; chats(); } };
   document.querySelectorAll("[data-wa]").forEach((x) => x.onclick = () => chat(x.dataset.wa, r.chats.find((c) => c.wa_id === x.dataset.wa)));
 }
 

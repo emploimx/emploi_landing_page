@@ -18,7 +18,8 @@
   .logo { background:var(--rojo); color:#fff; font-weight:800; padding:4px 8px; border-radius:4px; letter-spacing:.3px; }
   header select { margin-left:auto; background:#2a2a2a; color:#fff; border:1px solid #3a3a3a; border-radius:8px; padding:7px 10px; }
   nav { display:flex; max-width:760px; margin:10px auto 0; gap:6px; }
-  nav button { flex:1; background:transparent; color:#bbb; border:0; padding:9px 4px; border-radius:8px; font-weight:600; cursor:pointer; }
+  nav { overflow-x:auto; }
+  nav button { flex:1 0 auto; background:transparent; color:#bbb; border:0; padding:9px 10px; border-radius:8px; font-weight:600; cursor:pointer; white-space:nowrap; }
   nav button.on { background:#fff; color:var(--negro); }
   main { max-width:760px; margin:0 auto; padding:14px 14px 60px; }
   .card { background:#fff; border-radius:12px; padding:14px; margin-bottom:12px; border:1px solid var(--linea); }
@@ -85,6 +86,7 @@
       <button data-tab="reglas" data-admin>Reglas</button>
       <button data-tab="chats">Chats</button>
       <button data-tab="reporte" data-admin>Reporte</button>
+      <button data-tab="campanas" data-admin>Campañas</button>
       <button data-tab="ajustes" data-admin>Ajustes</button>
     </nav>
   </header>
@@ -166,6 +168,7 @@ function pintar() {
   if (tab === "reglas") return reglas();
   if (tab === "reporte") return reporte();
   if (tab === "ajustes") return ajustes();
+  if (tab === "campanas") return campanas();
   return chats();
 }
 
@@ -339,6 +342,58 @@ async function reporte() {
     </div>`;
   document.querySelectorAll("[data-p]").forEach((x) => x.onclick = () => { periodo = x.dataset.p; reporte(); });
   $("#fecha").onchange = (e) => { if (e.target.value) { fechaSel = e.target.value; periodo = "fecha"; reporte(); } };
+}
+
+// ---------- Campañas (solo administrador)
+let campSel = ["pregunton", "interesado", "listo_pagar"], campDias = 30;
+const IMGS = [["", "Sin imagen"], ["https://cv-emploi.com/bot/precios-cvs-individuales.jpg", "Precios CVs individuales"],
+  ["https://cv-emploi.com/bot/paquetes-linkedin-9-10.jpg", "Paquetes LinkedIn 9-10"], ["https://cv-emploi.com/bot/paquetes-linkedin-11-12.jpg", "Paquetes LinkedIn 11-12"],
+  ["https://cv-emploi.com/bot/paquetes-linkedin-14-15.jpg", "Paquetes LinkedIn 14-15"], ["otra", "Otra imagen (pegar enlace)"]];
+async function campanas() {
+  const [pv, hist, pl] = await Promise.all([api("campana_preview", { etapas: campSel, dias: campDias }), api("campanas"), api("plantillas").catch(() => ({ plantillas: [] }))]);
+  const st = (n) => ((pl.plantillas || []).find((x) => x.name === n) || {}).status;
+  const ok = (n) => st(n) === "APPROVED";
+  const ST = { APPROVED: "✅ aprobada", PENDING: "⏳ en revisión de Meta", REJECTED: "❌ rechazada" };
+  const costo = (pv.total * 0.73).toFixed(0);
+  $("#main").innerHTML = `
+    <div class="card"><h2>1. ¿A quién?</h2>
+      <div class="chips">${ETAPAS.filter(([k]) => !["cliente", "no_interesado"].includes(k)).map(([k, n]) => `<button class="chip ${campSel.includes(k) ? "on" : ""}" data-ce="${k}">${n}</button>`).join("")}
+        <button class="chip ${campSel.includes("cliente") ? "on" : ""}" data-ce="cliente">✅ Clientes</button></div>
+      <div class="chips">${[[7, "Últimos 7 días"], [30, "30 días"], [90, "90 días"], [3650, "Todos"]].map(([d, n]) => `<button class="chip ${campDias === d ? "on" : ""}" data-cd="${d}">${n}</button>`).join("")}</div>
+      <p><b>${pv.total}</b> contacto(s) · costo aproximado <b>$${costo} MXN</b> <span class="muted">(~$0.73 por mensaje entregado; máximo 300 por envío)</span></p>
+      <p class="muted">Se excluye a quien pidió no recibir promociones ("BAJA"). La fecha es la de su último mensaje.</p>
+    </div>
+    <div class="card"><h2>2. Mensaje</h2>
+      <div class="muted" style="margin-bottom:6px">Así le llega: <i>"Hola [nombre] 👋 Te escribimos de Emploi: <b>[tu promoción]</b>. ¿Te interesa? Responde a este mensaje y con gusto te damos los detalles 😊"</i></div>
+      <textarea id="cTexto" placeholder="Ej.: este fin de semana tu CV ATS a solo $199 y te regalamos la carta de presentación"></textarea>
+      <div class="fila" style="margin-top:8px"><span class="muted">Imagen:</span>
+        <select id="cImg" class="et">${IMGS.map(([u, n]) => `<option value="${u}">${n}</option>`).join("")}</select>
+        <input id="cImgUrl" placeholder="https://..." style="display:none;flex:1;border:1px solid var(--linea);border-radius:8px;padding:7px"></div>
+      <input id="cNombre" placeholder="Nombre de la campaña (para tu historial)" style="width:100%;margin-top:8px;border:1px solid var(--linea);border-radius:8px;padding:8px">
+      <p class="muted">Plantilla de texto: ${ST[st("promo_emploi")] || "no encontrada"} · con imagen: ${ST[st("promo_emploi_imagen")] || "no encontrada"}</p>
+      <button class="btn rojo" id="cEnviar">Enviar a ${pv.total} contacto(s)</button>
+    </div>
+    <div class="card"><h2>Historial</h2>
+      ${hist.campanas.length ? hist.campanas.map((c) => `<div class="item"><b>${esc(c.nombre)}</b> <span class="muted">· ${fecha(c.created_at)} · ${esc(c.creada_por || "")}</span>
+        <div class="muted">${c.enviados}/${c.total} enviados${c.errores ? " · " + c.errores + " con error" : ""}</div><div class="muted">${esc(c.texto)}</div></div>`).join("") : '<p class="muted">Todavía no has enviado campañas.</p>'}
+    </div>`;
+  document.querySelectorAll("[data-ce]").forEach((x) => x.onclick = () => { const k = x.dataset.ce; campSel = campSel.includes(k) ? campSel.filter((y) => y !== k) : [...campSel, k]; if (!campSel.length) campSel = [k]; campanas(); });
+  document.querySelectorAll("[data-cd]").forEach((x) => x.onclick = () => { campDias = Number(x.dataset.cd); campanas(); });
+  $("#cImg").onchange = (e) => { $("#cImgUrl").style.display = e.target.value === "otra" ? "" : "none"; };
+  $("#cEnviar").onclick = async () => {
+    const texto = $("#cTexto").value.trim();
+    let img = $("#cImg").value; if (img === "otra") img = $("#cImgUrl").value.trim();
+    if (texto.length < 5) return aviso("Escribe el texto de la promoción");
+    const plant = img ? "promo_emploi_imagen" : "promo_emploi";
+    if (!ok(plant)) return aviso("Esa plantilla todavía no está aprobada por Meta");
+    if (!pv.total) return aviso("No hay contactos con esos filtros");
+    if (!confirm(`¿Enviar la promoción a ${Math.min(pv.total, 300)} contacto(s)? Costo aproximado $${(Math.min(pv.total, 300) * 0.73).toFixed(0)} MXN. No se puede deshacer.`)) return;
+    $("#cEnviar").disabled = true; $("#cEnviar").textContent = "Enviando… no cierres esta página";
+    try {
+      const r = await api("campana_enviar", { etapas: campSel, dias: campDias, texto, imagen_url: img, nombre: $("#cNombre").value });
+      aviso(`Enviados: ${r.enviados}${r.errores ? " · con error: " + r.errores : ""}`); campanas();
+    } catch (e) { $("#cEnviar").disabled = false; $("#cEnviar").textContent = "Reintentar envío"; }
+  };
 }
 
 // ---------- Ajustes (solo administrador)

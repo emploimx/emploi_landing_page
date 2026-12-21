@@ -52,6 +52,14 @@
   #login { max-width:360px; margin:12vh auto; }
   #aviso { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:var(--negro); color:#fff; padding:10px 16px; border-radius:10px; display:none; z-index:9; max-width:90vw; }
   .regla-txt { white-space:pre-wrap; }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding-bottom:4px; margin-bottom:10px; }
+  .chip { flex:none; border:1px solid var(--linea); background:#fff; border-radius:20px; padding:6px 11px; font-weight:600; font-size:13px; cursor:pointer; white-space:nowrap; }
+  .chip.on { background:var(--negro); color:#fff; border-color:var(--negro); }
+  .etq { font-size:12px; font-weight:700; padding:2px 8px; border-radius:10px; background:var(--gris); white-space:nowrap; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; }
+  .kpi { background:var(--gris); border-radius:10px; padding:10px; cursor:pointer; }
+  .kpi b { font-size:22px; display:block; }
+  select.et { border:1px solid var(--linea); border-radius:8px; padding:7px 8px; background:#fff; }
 </style>
 </head>
 <body>
@@ -84,7 +92,11 @@
 const API = "https://jhfqtoaeimpxpglxrqod.supabase.co/functions/v1/whatsapp-webhook?panel=1";
 let clave = "";
 try { clave = localStorage.getItem("panelClave") || ""; } catch (e) {}
-let bot = "emploi", bots = [], tab = "inicio";
+let bot = "emploi", bots = [], tab = "inicio", filtro = "";
+const ETAPAS = [
+  ["nuevo", "🆕 Nuevo"], ["pregunton", "💬 Preguntón"], ["interesado", "👀 Interesado"], ["listo_pagar", "🔥 Listo para pagar"],
+  ["despues", "⏰ Para después"], ["cliente", "✅ Cliente"], ["no_interesado", "❌ No interesado"]];
+const etq = (e) => (ETAPAS.find((x) => x[0] === e) || [e, e || "—"])[1];
 const $ = (s) => document.querySelector(s);
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const tel = (w) => "+" + String(w || "");
@@ -122,7 +134,7 @@ $("#clave").onkeydown = (e) => { if (e.key === "Enter") $("#entrar").click(); };
 $("#bot").onchange = (e) => { bot = e.target.value; pintar(); };
 document.querySelectorAll("nav button").forEach((b) => b.onclick = () => {
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
-  tab = b.dataset.tab; pintar();
+  tab = b.dataset.tab; if (tab === "chats") filtro = ""; pintar();
 });
 
 function pintar() {
@@ -137,7 +149,11 @@ async function inicio() {
   const b = bots.find((x) => x.id === bot) || {};
   const r = await api("resumen");
   const ped = r.pedidos, pau = r.pausados, rec = r.recordatorios;
+  const hoy = r.hoy || {};
   $("#main").innerHTML = `
+    <div class="card"><h2>Hoy</h2><div class="grid">
+      ${ETAPAS.map(([k, n]) => `<div class="kpi" data-ir="${k}"><b>${hoy[k] || 0}</b><span class="muted">${n}</span></div>`).join("")}
+    </div></div>
     <div class="card switch">
       <div><h2 style="margin:0">Bot ${esc(b.nombre)}</h2>
       <span class="muted">${b.activo ? "Encendido: está contestando" : "Apagado: no contesta (los mensajes se guardan)"}</span></div>
@@ -163,6 +179,7 @@ async function inicio() {
         <div>${fecha(c.recordatorio_at)} · <strong>${esc(c.recordatorio_motivo)}</strong></div>
         <div class="muted">${esc(c.name || "")} <a href="https://wa.me/${esc(c.wa_id)}" target="_blank">${tel(c.wa_id)}</a></div></div>`).join("") : '<p class="muted">Ninguno.</p>'}
     </div>`;
+  document.querySelectorAll("[data-ir]").forEach((x) => x.onclick = () => irChats(x.dataset.ir));
   $("#tog").onclick = async () => {
     const nuevo = !b.activo;
     if (!nuevo && !confirm("¿Apagar el bot? Dejará de contestar hasta que lo vuelvas a encender.")) return;
@@ -218,12 +235,23 @@ async function reglas() {
 }
 
 // ---------- Chats
+function irChats(et) {
+  filtro = et || "";
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x.dataset.tab === "chats"));
+  tab = "chats"; pintar();
+}
 async function chats() {
-  const r = await api("chats");
-  $("#main").innerHTML = `<div class="card lista-chat"><h2>Conversaciones recientes</h2>
-    ${r.chats.map((c) => `<div class="item fila" data-wa="${esc(c.wa_id)}">
+  const r = await api("chats", filtro ? { etapa: filtro } : {});
+  const total = Object.values(r.conteo || {}).reduce((a, b) => a + b, 0);
+  $("#main").innerHTML = `<div class="chips">
+      <button class="chip ${filtro ? "" : "on"}" data-f="">Todos (${total})</button>
+      ${ETAPAS.map(([k, n]) => `<button class="chip ${filtro === k ? "on" : ""}" data-f="${k}">${n} (${(r.conteo || {})[k] || 0})</button>`).join("")}
+    </div>
+    <div class="card lista-chat"><h2>${filtro ? etq(filtro) : "Conversaciones recientes"}</h2>
+    ${r.chats.length ? r.chats.map((c) => `<div class="item fila" data-wa="${esc(c.wa_id)}">
       <div style="flex:1"><div>${esc(c.name || "Sin nombre")} ${c.bot_paused ? '<span class="tag">en pausa</span>' : ""}</div>
-      <div class="muted">${tel(c.wa_id)} · ${fecha(c.last_message_at)}</div></div><span>›</span></div>`).join("")}</div>`;
+      <div class="muted">${tel(c.wa_id)} · ${fecha(c.last_message_at)}</div></div><span class="etq">${etq(c.etapa)}</span><span>›</span></div>`).join("") : '<p class="muted">No hay contactos en esta etapa.</p>'}</div>`;
+  document.querySelectorAll("[data-f]").forEach((x) => x.onclick = () => { filtro = x.dataset.f; chats(); });
   document.querySelectorAll("[data-wa]").forEach((x) => x.onclick = () => chat(x.dataset.wa, r.chats.find((c) => c.wa_id === x.dataset.wa)));
 }
 
@@ -235,11 +263,17 @@ async function chat(wa, c) {
         <div style="flex:1"><strong>${esc(c?.name || "Sin nombre")}</strong><div class="muted">${tel(wa)}</div></div>
         <a class="btn claro" style="text-decoration:none" href="https://wa.me/${esc(wa)}" target="_blank">WhatsApp</a></div>
       <div class="fila" style="margin-bottom:12px">
+        <select class="et" id="etapa">${ETAPAS.map(([k, n]) => `<option value="${k}" ${c?.etapa === k ? "selected" : ""}>${n}</option>`).join("")}</select>
         <button class="btn ${c?.bot_paused ? "" : "claro"}" id="pausa">${c?.bot_paused ? "Reactivar bot en este chat" : "Pausar bot en este chat"}</button></div>
       <div class="chat">${r.mensajes.map((m) => `<div class="msg ${m.direction === "in" ? "in" : "out"}">${esc(m.body || "[" + (m.type || "mensaje") + "]")}<small>${fecha(m.created_at)}</small></div>`).join("")}</div>
       <p class="muted" style="margin-top:12px">¿Algo que el bot dijo mal? Ve a <strong>Reglas</strong> y agrega una indicación.</p>
     </div>`;
   $("#volver").onclick = chats;
+  $("#etapa").onchange = async (e) => {
+    await api("etapa", { wa_id: wa, etapa: e.target.value });
+    if (c) c.etapa = e.target.value;
+    aviso("Etapa: " + etq(e.target.value));
+  };
   $("#pausa").onclick = async () => {
     const pausar = !c?.bot_paused;
     await api("pausa", { wa_id: wa, pausar });

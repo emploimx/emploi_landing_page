@@ -364,7 +364,7 @@ async function campanas() {
     <div class="card"><h2>1. ¿A quién?</h2>
       <div class="chips">${ETAPAS.filter(([k]) => !["cliente", "no_interesado"].includes(k)).map(([k, n]) => `<button class="chip ${campSel.includes(k) ? "on" : ""}" data-ce="${k}">${n}</button>`).join("")}
         <button class="chip ${campSel.includes("cliente") ? "on" : ""}" data-ce="cliente">✅ Clientes</button></div>
-      <div class="chips">${[[7, "Últimos 7 días"], [30, "30 días"], [90, "90 días"], [3650, "Todos"]].map(([d, n]) => `<button class="chip ${campDias === d ? "on" : ""}" data-cd="${d}">${n}</button>`).join("")}</div>
+      <div class="chips">${[[7, "Últimos 7 días"], [15, "15 días"], [30, "30 días"], [90, "90 días"], [3650, "Todos"]].map(([d, n]) => `<button class="chip ${campDias === d ? "on" : ""}" data-cd="${d}">${n}</button>`).join("")}</div>
       <p><b>${pv.total}</b> contacto(s) · costo aproximado <b>$${costo} MXN</b> <span class="muted">(~$0.73 por mensaje entregado; máximo 300 por envío)</span></p>
       <p class="muted">Se excluye a quien pidió no recibir promociones ("BAJA"). La fecha es la de su último mensaje.</p>
     </div>

@@ -121,7 +121,12 @@ const fecha = (d) => d ? new Date(d).toLocaleString("es-MX", { timeZone: "Americ
 function aviso(t) { const a = $("#aviso"); a.textContent = t; a.style.display = "block"; clearTimeout(aviso.t); aviso.t = setTimeout(() => a.style.display = "none", 2600); }
 
 async function api(accion, datos = {}) {
-  const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", "x-panel-key": clave }, body: JSON.stringify({ accion, bot, ...datos }) });
+  const ctl = new AbortController();
+  const to = setTimeout(() => ctl.abort(), accion === "campana_enviar" ? 170000 : 25000);
+  let r;
+  try { r = await fetch(API, { method: "POST", headers: { "content-type": "application/json", "x-panel-key": clave }, body: JSON.stringify({ accion, bot, ...datos }), signal: ctl.signal }); }
+  catch (e) { aviso("⚠️ El servidor no respondió, intenta de nuevo"); throw e; }
+  finally { clearTimeout(to); }
   const j = await r.json().catch(() => ({}));
   if (r.status === 401) { salir(j.error); throw new Error(j.error); }
   if (j.error) { aviso("⚠️ " + j.error); throw new Error(j.error); }
@@ -538,7 +543,7 @@ async function chat(wa, c) {
   window.scrollTo(0, document.body.scrollHeight);
 }
 
-if (clave) entrar(); else $("#login").style.display = "block";
+if (clave) { $("#login").style.display = "block"; $("#loginErr").textContent = "Conectando…"; entrar(); } else $("#login").style.display = "block";
 </script>
 </body>
 </html>
